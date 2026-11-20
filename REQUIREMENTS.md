@@ -1120,3 +1120,9 @@ Web UI / HTTP API
 - 以独立手动服务「3090 Fun-ASR-Nano 实时语音转写」登记，管理入口为 `integrations/fun-asr/Manage-FunAsr.ps1`。控制 `Ubuntu-22.04` 用户 `xu` 的 `fun-asr.service` 及 Fun-ASR 专用 Windows Caddy 代理，模型固定使用 RTX 3090，不加入基础服务或现有场景。
 - 局域网 WebSocket 为 `ws://192.168.100.190:10095/`，网页为 `https://192.168.100.190:10443/`。由专用代理转发，不启用 AXIS 的 WSL portproxy。AXIS 自动健康检查经本机 `http://127.0.0.1:10443/` 访问模型页面并匹配 `<title>Fun-ASR-Nano`。
 - 管理入口支持 `start`、`stop`、`restart` 与只读 `status`。启动须等待代理的三个监听和模型健康检查通过；停止只结束经归属校验的专用代理和 WSL 用户服务。深度检查结合 WSL unit 状态、端口归属和模型响应。
+
+## 2026-11-20：AI 文档服务登记
+
+- 将本机已部署的 LibreChat 和在线 Office 文件工作台登记为一个独立的手动服务「AI 文档」。AXIS 的打开入口为 `https://192.168.100.190:18445/ai-documents`，可进入 LibreChat 或由 Nextcloud 和 ONLYOFFICE Docs 提供的工作台。
+- 通过 `integrations/ai-documents/Manage-AiDocuments.ps1` 统一管理已有的 LibreChat、Office 工作台与文档沙箱三个 Compose 项目。启动等待就绪，停止时先关闭 ONLYOFFICE Docs 并保留 Nextcloud 接收保存回调，所有数据卷由原项目持有。Qwen Q6 继续独立提供推理。
+- AXIS 自动探测仅绑定本机的 `http://127.0.0.1:18446/ai-documents/health`，由网关检查 LibreChat、Nextcloud 和 ONLYOFFICE Docs 的 HTTP 响应。深度检查同时核对三个 Compose 项目的容器状态与 Docker 健康检查。登记不改变开机基础服务和现有场景。
