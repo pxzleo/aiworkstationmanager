@@ -307,6 +307,45 @@ class CollectorTests(unittest.TestCase):
         self.settings = Settings()
         _slow_cache.clear()
 
+    @patch("workstation_manager.collectors.collect_ports", return_value=[])
+    @patch("workstation_manager.collectors.collect_host_power_sensors", return_value=[])
+    @patch("workstation_manager.collectors.os.name", "nt")
+    def test_disk_inventory_matches_device_names_and_preserves_history_keys(self, *_mocks) -> None:
+        queries = []
+
+        def runner(command, timeout):
+            if command[0] != "powershell.exe":
+                return ""
+            queries.append(command)
+            return ('{"PhysicalDrive2":{"model":"测试盘","drive_letters":["C:","E:"],'
+                    '"media_type":"SSD","bus_type":"NVMe"},"PhysicalDrive0":{"drive_letters":[]}}')
+
+        disks = [{"name": "PhysicalDrive0"}, {"name": "PhysicalDrive2", "latency_ms": 3},
+                 {"name": "PhysicalDrive7"}]
+        with patch("workstation_manager.collectors.collect_host", return_value={"disk_io": disks}):
+            snapshot = collect_snapshot(self.settings, runner)
+            collect_snapshot(self.settings, runner)
+        self.assertEqual(len(queries), 1)
+        self.assertEqual(disks[0]["drive_letters"], [])
+        self.assertEqual(disks[1]["drive_letters"], ["C:", "E:"])
+        self.assertEqual(disks[1]["model"], "测试盘")
+        self.assertEqual(disks[2], {"name": "PhysicalDrive7"})
+        history = HistoryStore(3).append(snapshot)["disks"][1]
+        self.assertEqual(history["name"], "PhysicalDrive2")
+        self.assertEqual(history["latency_ms"], 3)
+        self.assertNotIn("model", history)
+
+    @patch("workstation_manager.collectors.collect_ports", return_value=[])
+    @patch("workstation_manager.collectors.collect_host_power_sensors", return_value=[])
+    @patch("workstation_manager.collectors.os.name", "nt")
+    def test_disk_inventory_failure_keeps_io(self, *_mocks) -> None:
+        disk = {"name": "PhysicalDrive0", "read_bytes_per_second": 123}
+        with patch("workstation_manager.collectors.collect_host", return_value={"disk_io": [disk]}):
+            snapshot = collect_snapshot(self.settings, lambda command, timeout: "")
+        self.assertEqual(snapshot["host"]["disk_io"][0]["read_bytes_per_second"], 123)
+        self.assertEqual(snapshot["collector_errors"][0]["collector"], "disk_inventory")
+        self.assertEqual(snapshot["collector_errors"][0]["error_type"], "JSONDecodeError")
+
     def test_gpu_csv_is_parsed_per_card(self) -> None:
         output = (
             "0, GPU-a, NVIDIA GeForce RTX 4090, 98, 46359, 49140, 65, 430.5, 2715, 45, P0, 72, 8, 4, 4, 16, 0x4\n"

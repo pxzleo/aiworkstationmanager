@@ -505,6 +505,36 @@ def collect_wsl_resources(
     }
 
 
+def collect_disk_inventory(settings: Settings, runner: CommandRunner) -> dict[str, Any]:
+    script = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$physical = Get-PhysicalDisk
+$partitions = Get-Partition
+$inventory = @{}
+foreach ($disk in Get-Disk) {
+  $match = @($physical | Where-Object { $disk.UniqueId -and $_.UniqueId -eq $disk.UniqueId })
+  $letters = $partitions | Where-Object { $_.DiskNumber -eq $disk.Number -and $_.DriveLetter -match '^[A-Z]$' } |
+    ForEach-Object { "$($_.DriveLetter):" } | Sort-Object -Unique
+  $inventory["PhysicalDrive$($disk.Number)"] = @{
+    model = $(if ($disk.Model) { $disk.Model.Trim() } else { $disk.FriendlyName })
+    drive_letters = @($letters)
+    media_type = $(if ($match.Count -eq 1 -and $match[0].MediaType -ne 'Unspecified') { [string]$match[0].MediaType })
+    bus_type = $(if ($disk.BusType -ne 'Unknown') { [string]$disk.BusType })
+  }
+}
+$inventory | ConvertTo-Json -Depth 3 -Compress
+"""
+    output = runner(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
+        settings.command_timeout_seconds,
+    )
+    inventory = json.loads(output)
+    if not isinstance(inventory, dict) or not all(isinstance(item, dict) for item in inventory.values()):
+        raise ValueError("磁盘信息必须是按物理设备名索引的对象")
+    return inventory
+
+
 def collect_host() -> dict[str, Any]:
     memory = psutil.virtual_memory()
     swap = psutil.swap_memory()
@@ -723,6 +753,15 @@ def _safe_collect(
 def collect_snapshot(settings: Settings, runner: CommandRunner = run_readonly_command) -> dict[str, Any]:
     errors: list[dict[str, str]] = []
     host = _safe_collect("host", collect_host, errors, {})
+    if os.name == "nt" and host.get("disk_io"):
+        inventory = _safe_collect(
+            "disk_inventory",
+            lambda: _cached("disk_inventory", 60, lambda: collect_disk_inventory(settings, runner)),
+            errors,
+            {},
+        )
+        for disk in host["disk_io"]:
+            disk.update(inventory.get(disk["name"], {}))
     gpus = _safe_collect("nvidia", lambda: collect_gpus(settings, runner), errors, [])
     host_power_sensors = _safe_collect(
         "host_power",

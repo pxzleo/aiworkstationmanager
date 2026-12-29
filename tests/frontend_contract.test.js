@@ -74,6 +74,26 @@ test('overview only presents services with an observed running state', () => {
   assert.ok(js.includes("'GPU 标签下没有已启动服务'"));
 });
 
+test('disk labels show all letters and refresh on identity changes only', () => {
+  const disk = { name: 'PhysicalDrive2', model: '测试盘', drive_letters: ['C:', 'E:'], media_type: 'SSD', bus_type: 'NVMe' };
+  const state = { gpus: [], snapshot: { host: { disk_io: [disk] } } };
+  let builds = 0;
+  const sandbox = { state, gpuLayout: { gpuSetSignature: () => '' }, buildMonitorCharts: () => builds++ };
+  vm.runInNewContext(js.slice(js.indexOf('function monitorDiskLabels('), js.indexOf('function buildSystemMonitor(')), sandbox);
+  vm.runInNewContext(js.slice(js.indexOf('function syncMonitorCharts('), js.indexOf('function setSummaryStatus(')), sandbox);
+  assert.equal(sandbox.monitorDiskLabels(disk).title, 'C: / E: · 测试盘');
+  assert.equal(sandbox.monitorDiskLabels(disk).detail, 'PhysicalDrive2 · SSD · NVMe');
+  assert.equal(sandbox.monitorDiskLabels({ name: disk.name }).title, disk.name);
+  assert.equal(sandbox.monitorDiskLabels({ name: disk.name, drive_letters: [] }).detail, '');
+  sandbox.syncMonitorCharts();
+  disk.latency_ms = 20;
+  sandbox.syncMonitorCharts();
+  assert.equal(builds, 1);
+  disk.drive_letters = ['D:'];
+  sandbox.syncMonitorCharts();
+  assert.equal(builds, 2);
+});
+
 test('overview cards and monitor charts follow the detected GPU count', () => {
   assert.ok(html.includes('id="gpuStage"'));
   assert.ok(!html.includes('id="gpu0Name"'));
@@ -344,9 +364,9 @@ test('authenticated refresh keeps the login panel hidden while the session is ch
 });
 
 test('scene generation controls use the current frontend asset cache key', () => {
-  assert.ok(html.includes('styles.css?v=20261106-3'));
+  assert.ok(html.includes('styles.css?v=20261229-1'));
   assert.ok(html.includes('i18n.js?v=20261106-3'));
-  assert.ok(html.includes('app.js?v=20261108-1'));
+  assert.ok(html.includes('app.js?v=20261229-1'));
 });
 
 test('read polling tolerates transient network failures without retrying writes', () => {
@@ -615,9 +635,9 @@ test('Chinese and English UI supports automatic detection and a remembered manua
   assert.ok(html.indexOf('gpu-layout.js') < html.indexOf('app.js'));
   assert.ok(html.indexOf('monitor-chart.js') < html.indexOf('app.js'));
   assert.ok(html.indexOf('i18n.js') < html.indexOf('app.js'));
-  assert.ok(html.includes('styles.css?v=20261106-3'));
+  assert.ok(html.includes('styles.css?v=20261229-1'));
   assert.ok(html.includes('i18n.js?v=20261106-3'));
-  assert.ok(html.includes('app.js?v=20261108-1'));
+  assert.ok(html.includes('app.js?v=20261229-1'));
   assert.ok(i18n.includes("navigator.languages"));
   assert.ok(i18n.includes("localStorage.getItem(STORAGE_KEY)"));
   assert.ok(i18n.includes("localStorage.setItem(STORAGE_KEY, next)"));

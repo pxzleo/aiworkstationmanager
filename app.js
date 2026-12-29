@@ -32,7 +32,7 @@ const state = {
   fileService: null, files: [], filePath: '', fileSort: 'modified-desc', fileView: 'thumbnail', viewerPath: '', imageZoom: 100,
   monitorClock: null,
   historyWindowMinutes: 15, historyAnchorMs: null, historyFollowingCurrent: true, historyLoaded: false, historyLoading: false, historyBucketSeconds: 0, powerModel: null,
-  chartSpecs: [], correlationControllers: [], monitorDetails: null, monitorView: 'summary', selectedMonitorGpuKey: null, selectedMonitorDisk: null, gpus: [], gpuCardSignature: null, monitorGpuSignature: null, serviceFilter: 'all', serviceTag: null, serviceSort: 'latest',
+  chartSpecs: [], correlationControllers: [], monitorDetails: null, monitorView: 'summary', selectedMonitorGpuKey: null, selectedMonitorDisk: null, gpus: [], gpuCardSignature: null, monitorDeviceSignature: null, serviceFilter: 'all', serviceTag: null, serviceSort: 'latest',
 };
 
 class ApiError extends Error {
@@ -700,10 +700,34 @@ function buildGpuMonitor(container, details, chartIndex) {
   container.append(createMonitorGroup({ className: 'monitor-gpu-group', kicker: `GPU ${gpu.index}`, title: gpu.name || `GPU ${gpu.index}`, titleIsUserData: true, description: '独立设备遥测', descriptionDetail: compactUuid(gpu.uuid), color, details: [frequency, power, temperature, memory, engine, media], correlationCharts, contextCharts }));
   const runtime = element('section', 'monitor-runtime-section'); const runtimeHead = element('div', 'monitor-runtime-heading'); runtimeHead.append(element('div', '', 'GPU 运行状态'), element('small', '', '实时状态与进程归属')); const stateRow = element('div', 'gpu-state-row'); details.gpuStateRow = stateRow; const processes = element('div', 'runtime-table'); details.gpuProcesses = processes; runtime.append(runtimeHead, stateRow, processes); container.append(runtime); return chartIndex;
 }
+function monitorDiskLabels(disk) {
+  const letters = (disk.drive_letters || []).join(' / ');
+  const title = [letters, disk.model || disk.name].filter(Boolean).join(' · ');
+  const detail = [disk.model && disk.name, disk.media_type, disk.bus_type].filter(Boolean).join(' · ');
+  return { title, detail };
+}
 function buildSystemMonitor(container, details, chartIndex) {
-  const host = state.snapshot?.host || {}; const diskNames = (host.disk_io || []).map((disk) => disk.name); if (!diskNames.includes(state.selectedMonitorDisk)) state.selectedMonitorDisk = diskNames[0] || null;
+  const disks = state.snapshot?.host?.disk_io || [];
+  const selected = disks.find((disk) => disk.name === state.selectedMonitorDisk) || disks[0];
+  state.selectedMonitorDisk = selected?.name || null;
   const volumes = element('section', 'monitor-runtime-section'); const volumesHead = element('div', 'monitor-runtime-heading'); volumesHead.append(element('div', '', '存储容量'), element('small', '', '逻辑卷当前用量')); const volumeTable = element('div', 'runtime-table'); details.storageVolumes = volumeTable; volumes.append(volumesHead, volumeTable); container.append(volumes);
-  if (diskNames.length) { const selector = element('div', 'monitor-device-selector'); diskNames.forEach((name) => { const button = userElement('button', name === state.selectedMonitorDisk ? 'active' : '', name); button.type = 'button'; button.addEventListener('click', () => { state.selectedMonitorDisk = name; buildMonitorCharts(); }); selector.append(button); }); container.append(selector); const diskCharts = []; const diskMetric = (field) => (sample) => diskForSample(sample, state.selectedMonitorDisk)[field]; const mibRate = (field) => { const getter = diskMetric(field); return (sample) => finite(getter(sample)) ? getter(sample) / 1024 ** 2 : null; }; [{ kicker: 'READ', title: '磁盘读取', description: '物理磁盘读取吞吐', color: '#38bdf8', getter: mibRate('read_bytes_per_second'), unit: 'MB/s', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, mibRate('read_bytes_per_second'), 100, 100) }, { kicker: 'WRITE', title: '磁盘写入', description: '物理磁盘写入吞吐', color: '#a78bfa', getter: mibRate('write_bytes_per_second'), unit: 'MB/s', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, mibRate('write_bytes_per_second'), 100, 100) }, { kicker: 'LATENCY', title: '磁盘延迟', description: '每次读写操作平均等待', color: '#f59e0b', getter: diskMetric('latency_ms'), unit: 'ms', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, diskMetric('latency_ms'), 5, 20) }].forEach((spec) => { chartIndex = appendChart(diskCharts, spec, chartIndex); }); container.append(createMonitorGroup({ className: 'monitor-system-group', kicker: 'STORAGE', title: state.selectedMonitorDisk, titleIsUserData: true, description: '容量、吞吐与延迟', color: '#38bdf8', details: [], charts: diskCharts })); }
+  if (selected) {
+    const selector = element('div', 'monitor-device-selector monitor-disk-selector');
+    disks.forEach((disk) => {
+      const { title, detail } = monitorDiskLabels(disk);
+      const button = userElement('button', disk === selected ? 'active' : '');
+      button.type = 'button';
+      button.setAttribute('aria-pressed', String(disk === selected));
+      button.append(element('strong', '', title));
+      if (detail) button.append(element('span', '', detail));
+      button.addEventListener('click', () => { state.selectedMonitorDisk = disk.name; buildMonitorCharts(); });
+      selector.append(button);
+    });
+    container.append(selector);
+    const diskCharts = []; const diskMetric = (field) => (sample) => diskForSample(sample, state.selectedMonitorDisk)[field]; const mibRate = (field) => { const getter = diskMetric(field); return (sample) => finite(getter(sample)) ? getter(sample) / 1024 ** 2 : null; }; [{ kicker: 'READ', title: '磁盘读取', description: '物理磁盘读取吞吐', color: '#38bdf8', getter: mibRate('read_bytes_per_second'), unit: 'MB/s', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, mibRate('read_bytes_per_second'), 100, 100) }, { kicker: 'WRITE', title: '磁盘写入', description: '物理磁盘写入吞吐', color: '#a78bfa', getter: mibRate('write_bytes_per_second'), unit: 'MB/s', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, mibRate('write_bytes_per_second'), 100, 100) }, { kicker: 'LATENCY', title: '磁盘延迟', description: '每次读写操作平均等待', color: '#f59e0b', getter: diskMetric('latency_ms'), unit: 'ms', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, diskMetric('latency_ms'), 5, 20) }].forEach((spec) => { chartIndex = appendChart(diskCharts, spec, chartIndex); });
+    const { title, detail } = monitorDiskLabels(selected);
+    container.append(createMonitorGroup({ className: 'monitor-system-group monitor-disk-group', kicker: 'STORAGE', title, titleIsUserData: true, description: '容量、吞吐与延迟', descriptionDetail: detail, color: '#38bdf8', details: [], charts: diskCharts }));
+  }
   const networkCharts = []; const toMib = (field) => (sample) => finite(sample[field]) ? sample[field] / 1024 ** 2 : null; [{ kicker: 'DOWNLOAD', title: '网络下载', description: '主物理网卡接收速度', color: '#22c55e', getter: toMib('network_received_bytes_per_second'), unit: 'MB/s', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, toMib('network_received_bytes_per_second'), 10, 10) }, { kicker: 'UPLOAD', title: '网络上传', description: '主物理网卡发送速度', color: '#60a5fa', getter: toMib('network_sent_bytes_per_second'), unit: 'MB/s', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, toMib('network_sent_bytes_per_second'), 10, 10) }].forEach((spec) => { chartIndex = appendChart(networkCharts, spec, chartIndex); }); container.append(createMonitorGroup({ className: 'monitor-system-group', kicker: 'NETWORK', title: '网络吞吐', description: '主物理网卡上传与下载', color: '#22c55e', details: [], charts: networkCharts }));
   const wslMemory = monitorDetail('WSL 内存'); const wslSwap = monitorDetail('WSL Swap'); details.wslMemory = wslMemory.value; details.wslSwap = wslSwap.value; const wslCharts = []; const wslGib = (field) => (sample) => gib(sample[field]); [{ kicker: 'WSL RAM', title: 'WSL 内存', description: 'vmmemWSL 主机工作集', color: '#a78bfa', getter: wslGib('wsl_memory_used_bytes'), unit: 'GB', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, wslGib('wsl_memory_used_bytes'), 4, 8) }, { kicker: 'WSL SWAP', title: 'WSL Swap', description: '运行中 WSL 发行版交换空间', color: '#f59e0b', getter: wslGib('wsl_swap_used_bytes'), unit: 'GB', decimals: 1, maximum: (samples) => niceMetricMaximum(samples, wslGib('wsl_swap_used_bytes'), 2, 4) }].forEach((spec) => { chartIndex = appendChart(wslCharts, spec, chartIndex); }); container.append(createMonitorGroup({ className: 'monitor-system-group', kicker: 'PLATFORM', title: 'WSL / Docker', description: '虚拟化运行平台资源压力', color: '#a78bfa', details: [wslMemory, wslSwap], charts: wslCharts })); const runtime = element('section', 'monitor-runtime-section'); const runtimeHead = element('div', 'monitor-runtime-heading'); runtimeHead.append(element('div', '', 'Docker 容器'), element('small', '', '资源统计每 30 秒更新')); const docker = element('div', 'runtime-table'); details.dockerContainers = docker; runtime.append(runtimeHead, docker); container.append(runtime); return chartIndex;
 }
@@ -711,7 +735,14 @@ function buildMonitorCharts() {
   const container = document.querySelector('.monitor-grid'); container.replaceChildren(); state.chartSpecs = []; state.correlationControllers = []; const details = { gpus: new Map() }; state.monitorDetails = details; let chartIndex = 0;
   if (state.monitorView === 'summary') buildMonitorSummary(container, details); else if (state.monitorView === 'host') chartIndex = buildHostMonitor(container, details, chartIndex); else if (state.monitorView === 'gpu') chartIndex = buildGpuMonitor(container, details, chartIndex); else chartIndex = buildSystemMonitor(container, details, chartIndex); renderCharts();
 }
-function syncMonitorCharts() { const signature = gpuLayout.gpuSetSignature(state.gpus); if (signature !== state.monitorGpuSignature) { state.monitorGpuSignature = signature; if (!state.gpus.some((gpu) => gpu._uiKey === state.selectedMonitorGpuKey)) state.selectedMonitorGpuKey = state.gpus[0]?._uiKey || null; buildMonitorCharts(); } }
+function syncMonitorCharts() {
+  const disks = (state.snapshot?.host?.disk_io || []).map(monitorDiskLabels);
+  const signature = JSON.stringify([gpuLayout.gpuSetSignature(state.gpus), disks]);
+  if (signature === state.monitorDeviceSignature) return;
+  state.monitorDeviceSignature = signature;
+  if (!state.gpus.some((gpu) => gpu._uiKey === state.selectedMonitorGpuKey)) state.selectedMonitorGpuKey = state.gpus[0]?._uiKey || null;
+  buildMonitorCharts();
+}
 function setSummaryStatus(item, value, hint, severity = 'ready', usage = null) { if (!item) return; item.value.textContent = value; item.hint.textContent = hint; item.status.className = `monitor-health-dot ${severity}`; setUsageTrack(item.bar, usage); }
 function renderMonitorDetails(samples) {
   const details = state.monitorDetails; if (!details) return; const snapshot = state.snapshot || {}; const host = snapshot.host || {}; const memory = host.memory || {};
