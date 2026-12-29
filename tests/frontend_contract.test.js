@@ -65,6 +65,22 @@ test('registered service editor exposes the agreed fields and actions', () => {
   assert.ok(!js.includes('service.name.slice(0, 1).toUpperCase()'));
 });
 
+test('registered services display size and drive letters on two lines and require both on creation', () => {
+  assert.ok(html.includes('<span>模型大小及位置</span>'));
+  assert.match(html, /id="serviceModelSize" type="number" min="0" step="any" required/);
+  assert.match(html, /id="serviceStorageDrives"[^>]* required/);
+  const element = (tag, cls, value) => ({ tag, value, append(...children) { this.children = children; } });
+  const sandbox = { element, userOrUiElement: (tag, cls, value, fallback) => element(tag, cls, value || fallback), finite: Number.isFinite, ui: x => x };
+  vm.runInNewContext(js.slice(js.indexOf('function serviceStorageCell('), js.indexOf('function renderRegisteredServiceTable(')), sandbox);
+  const lines = service => sandbox.serviceStorageCell(service).children.map(node => node.value);
+  assert.deepEqual(lines({ model_size_gb: 0, storage_drives: 'C:' }), ['0', 'C:']);
+  assert.deepEqual(lines({ model_size_gb: 15.75, storage_drives: 'D:, E:' }), ['15.75 GB', 'D:, E:']);
+  assert.deepEqual(lines({}), ['待核实', '待核实']);
+  assert.ok(js.includes("byId('serviceModelSize').value = service?.model_size_gb ?? ''"));
+  assert.ok(js.includes('payload.model_size_gb = size.valueAsNumber'));
+  assert.ok(js.includes('payload.storage_drives = drives'));
+});
+
 test('overview only presents services with an observed running state', () => {
   assert.ok(html.includes('<h2>已启动服务</h2>'));
   assert.ok(html.includes('仅显示健康检查确认为运行中的服务'));
@@ -364,9 +380,9 @@ test('authenticated refresh keeps the login panel hidden while the session is ch
 });
 
 test('scene generation controls use the current frontend asset cache key', () => {
-  assert.ok(html.includes('styles.css?v=20261229-1'));
-  assert.ok(html.includes('i18n.js?v=20261106-3'));
-  assert.ok(html.includes('app.js?v=20261229-1'));
+  assert.ok(html.includes('styles.css?v=20261229-2'));
+  assert.ok(html.includes('i18n.js?v=20261229-2'));
+  assert.ok(html.includes('app.js?v=20261229-2'));
 });
 
 test('read polling tolerates transient network failures without retrying writes', () => {
@@ -635,9 +651,9 @@ test('Chinese and English UI supports automatic detection and a remembered manua
   assert.ok(html.indexOf('gpu-layout.js') < html.indexOf('app.js'));
   assert.ok(html.indexOf('monitor-chart.js') < html.indexOf('app.js'));
   assert.ok(html.indexOf('i18n.js') < html.indexOf('app.js'));
-  assert.ok(html.includes('styles.css?v=20261229-1'));
-  assert.ok(html.includes('i18n.js?v=20261106-3'));
-  assert.ok(html.includes('app.js?v=20261229-1'));
+  assert.ok(html.includes('styles.css?v=20261229-2'));
+  assert.ok(html.includes('i18n.js?v=20261229-2'));
+  assert.ok(html.includes('app.js?v=20261229-2'));
   assert.ok(i18n.includes("navigator.languages"));
   assert.ok(i18n.includes("localStorage.getItem(STORAGE_KEY)"));
   assert.ok(i18n.includes("localStorage.setItem(STORAGE_KEY, next)"));

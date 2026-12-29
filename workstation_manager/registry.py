@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import errno
 import ipaddress
+import math
 import os
 import re
 import shutil
@@ -283,7 +284,9 @@ class ScriptRunner:
         )
 
 
-def validate_service_input(payload: dict[str, Any], runner: ScriptRunner) -> dict[str, Any]:
+def validate_service_input(
+    payload: dict[str, Any], runner: ScriptRunner, *, allow_unverified: bool = False
+) -> dict[str, Any]:
     name = str(payload.get("name") or "").strip()
     if not 1 <= len(name) <= 100:
         raise RegistryError(422, "invalid_name", "服务名称长度必须为 1..100")
@@ -294,6 +297,15 @@ def validate_service_input(payload: dict[str, Any], runner: ScriptRunner) -> dic
     gpu_label = str(payload.get("gpu_label") or "").strip()
     if len(gpu_label) > 100:
         raise RegistryError(422, "invalid_gpu", "GPU 标签不能超过 100 个字符")
+    size = payload.get("model_size_gb")
+    drives = payload.get("storage_drives")
+    if not allow_unverified or size is not None or drives is not None:
+        if type(size) not in (int, float) or not math.isfinite(size) or size < 0:
+            raise RegistryError(422, "invalid_model_size", "请填写模型总大小，无模型填 0")
+        parts = re.split(r"[,，、/\s]+", str(drives or "").strip().upper())
+        if not all(re.fullmatch(r"[A-Z][:：盘]?", part) for part in parts):
+            raise RegistryError(422, "invalid_storage_drives", "请填写盘符，例如 C: 或 D:, E:")
+        drives = ", ".join(dict.fromkeys(part[0] + ":" for part in parts))
     raw_tags = payload.get("tags", [])
     if not isinstance(raw_tags, list) or not all(isinstance(tag, str) for tag in raw_tags):
         raise RegistryError(422, "invalid_service_tags", "服务标签必须是文本列表")
@@ -372,6 +384,7 @@ def validate_service_input(payload: dict[str, Any], runner: ScriptRunner) -> dic
                 422, "invalid_wsl_portproxy_port", "启用 WSL 局域网映射时必须填写服务端口或监听端口"
             )
     return {"name": name, "description": description, "script_path": script_path,
+            "model_size_gb": size, "storage_drives": drives,
             "gpu_label": gpu_label, "tags": tags, "port": port, "ui_url": ui_url,
             "health_url": health_url, "health_expect": health_expect,
             "wsl_portproxy_enabled": wsl_portproxy_enabled,
@@ -863,7 +876,10 @@ class RegisteredServiceManager:
         removed = False
         try:
             current = self._require_service(service_id)
-            item = validate_service_input({**current, **payload}, self.runner)
+            item = validate_service_input(
+                {**current, **payload}, self.runner,
+                allow_unverified="model_size_gb" not in payload and "storage_drives" not in payload,
+            )
             mapping_changed = self._portproxy_identity(current) != self._portproxy_identity(item)
             if mapping_changed:
                 removed = await self._remove_owned_portproxy(current)

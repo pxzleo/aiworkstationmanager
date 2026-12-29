@@ -91,11 +91,13 @@ class PasswordPayload(BaseModel):
 
 
 class ServicePayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", protected_namespaces=("model_validate", "model_dump"))
     name: str = Field(min_length=1, max_length=100)
     description: str = Field(default="", max_length=1000)
     script_path: str = Field(min_length=1, max_length=2048)
     gpu_label: str = Field(default="", max_length=100)
+    model_size_gb: float | None = Field(default=None, ge=0, allow_inf_nan=False, strict=True)
+    storage_drives: str | None = None
     tags: list[str] = Field(default_factory=list)
     port: int | None = Field(default=None, ge=1, le=65535)
     ui_url: str = Field(default="", max_length=2048)
@@ -106,6 +108,11 @@ class ServicePayload(BaseModel):
     wsl_listen_address: str = Field(default="0.0.0.0", max_length=45)
     wsl_listen_port: int | None = Field(default=None, ge=1, le=65535)
     wsl_connect_port: int | None = Field(default=None, ge=1, le=65535)
+
+
+class CreateServicePayload(ServicePayload):
+    model_size_gb: float = Field(ge=0, allow_inf_nan=False, strict=True)
+    storage_drives: str = Field(min_length=1)
 
 
 class ScenePayload(BaseModel):
@@ -799,7 +806,7 @@ def create_app(settings: Settings | None = None, sampler: Sampler | None = None,
                 "status_mode": "health"}
 
     @app.post("/api/v1/registered-services", status_code=201)
-    async def create_service(payload: ServicePayload, request: Request,
+    async def create_service(payload: CreateServicePayload, request: Request,
                              session: AuthenticatedSession = Depends(require_csrf)) -> dict[str, Any]:
         return await resolved_registry.create_service(payload.model_dump(), session.username,
                                                       _client_ip(request))

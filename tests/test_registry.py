@@ -250,7 +250,7 @@ class DatabaseRegistryTests(unittest.TestCase):
                        ORDER BY queue_position IS NULL,queue_position,created_at,id"""
                 ).fetchall()
 
-            self.assertEqual(SCHEMA_VERSION, 40)
+            self.assertEqual(SCHEMA_VERSION, 41)
             self.assertEqual(version, SCHEMA_VERSION)
             self.assertEqual(
                 [(row["id"], row["queue_position"]) for row in positions],
@@ -286,6 +286,7 @@ class DatabaseRegistryTests(unittest.TestCase):
             database = Database(path)
             service = {
                 "id": "a" * 32, "name": "WSL 服务", "description": "",
+                "model_size_gb": 0, "storage_drives": "D:",
                 "script_path": "D:/a.ps1", "gpu_label": "", "port": 18000,
                 "ui_url": "", "wsl_portproxy_enabled": True,
                 "wsl_distro": "Ubuntu-22.04", "wsl_listen_address": "0.0.0.0",
@@ -414,6 +415,8 @@ class DatabaseRegistryTests(unittest.TestCase):
             database = Database(path)
             service = database.get_registered_service("a" * 32)
             self.assertEqual(service["tags"], [])
+            self.assertIsNone(service["model_size_gb"])
+            self.assertIsNone(service["storage_drives"])
 
             self.assertEqual(service["desired_state"], "running")
             self.assertEqual(service["observed_state"], "running")
@@ -423,7 +426,7 @@ class DatabaseRegistryTests(unittest.TestCase):
     def test_schema_twelve_crud_and_service_delete_cascades_scene_membership(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             database = Database(Path(temporary) / "manager.db")
-            self.assertEqual(SCHEMA_VERSION, 40)
+            self.assertEqual(SCHEMA_VERSION, 41)
             with database.connect() as connection:
                 tables = {row["name"] for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'"
@@ -431,6 +434,7 @@ class DatabaseRegistryTests(unittest.TestCase):
             self.assertTrue({"registered_services", "scenes", "scene_services"} <= tables)
             self.assertFalse({"discovered_entries", "scan_runs", "control_operation_lease"} & tables)
             service = {"id": "a" * 32, "name": "服务 A", "description": "说明",
+                       "model_size_gb": 0, "storage_drives": "D:",
                        "script_path": "D:/a.ps1", "gpu_label": "RTX 4090",
                        "port": 8080, "ui_url": "http://127.0.0.1:8080"}
             database.create_registered_service(service)
@@ -569,7 +573,7 @@ class DatabaseRegistryTests(unittest.TestCase):
             created = auth.create_user("zzq", "5678", "127.0.0.1")
             token, _, _ = auth.login("zzq", "5678", "127.0.0.1")
 
-            self.assertEqual(SCHEMA_VERSION, 40)
+            self.assertEqual(SCHEMA_VERSION, 41)
             self.assertEqual(created["username"], "zzq")
             self.assertEqual(auth.authenticate(token).username, "zzq")
             with database.connect() as connection:
@@ -637,7 +641,7 @@ class DatabaseRegistryTests(unittest.TestCase):
                 60, bucket_seconds=15, now=now + timedelta(seconds=30)
             )
 
-            self.assertEqual(SCHEMA_VERSION, 40)
+            self.assertEqual(SCHEMA_VERSION, 41)
             self.assertEqual(result["stored_sample_count"], 3)
             self.assertEqual(len(result["samples"]), 2)
             self.assertEqual(result["samples"][0]["cpu_load_percent"], 15)
@@ -1032,6 +1036,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
     ) -> dict:
         return await self.manager.create_service(
             {"name": name, "description": f"{name}说明",
+             "model_size_gb": 0, "storage_drives": "D:",
              "script_path": str(self.make_script(name)), "gpu_label": gpu,
              "port": port, "ui_url": "", "health_url": health_url,
              "health_expect": health_expect}, "admin", "127.0.0.1"
@@ -1069,6 +1074,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         service = await manager.create_service(
             {
                 "name": "WSL 推理服务", "description": "",
+                "model_size_gb": 0, "storage_drives": "D:",
                 "script_path": str(self.make_script("WSL 推理服务")), "gpu_label": "",
                 "port": 18000, "ui_url": "", "health_url": "", "health_expect": "",
                 "wsl_portproxy_enabled": True, "wsl_distro": "Ubuntu-22.04",
@@ -1097,6 +1103,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         service = await manager.create_service(
             {
                 "name": "WSL 推理服务", "description": "",
+                "model_size_gb": 0, "storage_drives": "D:",
                 "script_path": str(self.make_script("WSL 推理服务")), "gpu_label": "",
                 "port": 18000, "ui_url": "", "health_url": "", "health_expect": "",
                 "wsl_portproxy_enabled": True, "wsl_distro": "Ubuntu-22.04",
@@ -1343,16 +1350,19 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         outside = await manager.create_service(
             {"name": "外部服务", "description": "",
              "script_path": str(self.make_script("外部服务")),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local",
         )
         initially_running = await manager.create_service(
             {"name": "初始运行目标", "description": "",
              "script_path": str(self.make_script("初始运行目标")),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local",
         )
         initially_stopped = await manager.create_service(
             {"name": "初始停止目标", "description": "",
              "script_path": str(self.make_script("初始停止目标")),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local",
         )
         for service in (outside, initially_running):
@@ -1468,6 +1478,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
     async def test_scene_exposes_service_status_and_ui(self) -> None:
         service = await self.manager.create_service(
             {"name": "带界面服务", "description": "", "script_path": str(self.make_script("带界面服务")),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": 8080, "ui_url": "http://127.0.0.1:8080"},
             "admin", "local",
         )
@@ -1685,10 +1696,12 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         manager = RegisteredServiceManager(self.database, runner)
         first = await manager.create_service(
             {"name": "A", "description": "", "script_path": str(self.make_script("取消A")),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local"
         )
         second = await manager.create_service(
             {"name": "B", "description": "", "script_path": str(self.make_script("取消B")),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local"
         )
         scene = manager.create_scene(
@@ -1715,10 +1728,12 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         manager = RegisteredServiceManager(self.database, runner)
         first = await manager.create_service(
             {"name": "A", "description": "", "script_path": str(self.make_script("落盘A")),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local"
         )
         second = await manager.create_service(
             {"name": "B", "description": "", "script_path": str(self.make_script("落盘B")),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local"
         )
         scene = manager.create_scene(
@@ -1938,6 +1953,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         script = self.make_script("串行状态")
         service = await manager.create_service(
             {"name": "串行状态", "description": "", "script_path": str(script),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local"
         )
         runner.calls.clear()
@@ -1959,10 +1975,12 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         second_script = self.make_script("其他服务")
         first = await manager.create_service(
             {"name": "操作目标", "description": "", "script_path": str(first_script),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local"
         )
         second = await manager.create_service(
             {"name": "其他服务", "description": "", "script_path": str(second_script),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": None, "ui_url": ""}, "admin", "local"
         )
         operation = manager.submit_service_action(first["id"], "start", "admin", "local")
@@ -2309,6 +2327,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         service = await self.manager.create_service(
             {
                 "name": "WSL 服务", "description": "", "script_path": str(self.make_script("WSL")),
+                "model_size_gb": 0, "storage_drives": "D:",
                 "gpu_label": "", "port": 18000, "ui_url": "", "health_url": "",
                 "health_expect": "", "wsl_portproxy_enabled": True,
                 "wsl_distro": "Ubuntu-22.04", "wsl_listen_address": "0.0.0.0",
@@ -2334,6 +2353,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         service = await manager.create_service(
             {
                 "name": "待关闭映射", "description": "", "script_path": str(self.make_script("关闭映射")),
+                "model_size_gb": 0, "storage_drives": "D:",
                 "gpu_label": "", "port": 18000, "ui_url": "", "health_url": "",
                 "health_expect": "", "wsl_portproxy_enabled": True,
                 "wsl_distro": "Ubuntu-22.04", "wsl_listen_address": "0.0.0.0",
@@ -2363,6 +2383,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         service = await manager.create_service(
             {
                 "name": "不可清理映射", "description": "", "script_path": str(self.make_script("不可清理")),
+                "model_size_gb": 0, "storage_drives": "D:",
                 "gpu_label": "", "port": 18000, "ui_url": "", "health_url": "",
                 "health_expect": "", "wsl_portproxy_enabled": True,
                 "wsl_distro": "Ubuntu-22.04", "wsl_listen_address": "0.0.0.0",
@@ -2385,6 +2406,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         service = await manager.create_service(
             {
                 "name": "回滚映射", "description": "", "script_path": str(self.make_script("回滚")),
+                "model_size_gb": 0, "storage_drives": "D:",
                 "gpu_label": "", "port": 18000, "ui_url": "", "health_url": "",
                 "health_expect": "", "wsl_portproxy_enabled": True,
                 "wsl_distro": "Ubuntu-22.04", "wsl_listen_address": "0.0.0.0",
@@ -2493,6 +2515,7 @@ class ManagerTests(unittest.IsolatedAsyncioTestCase):
         probe.results[health_url] = HealthProbeResult("running", None, True)
         await manager.create_service(
             {"name": "后台健康", "description": "", "script_path": str(script),
+             "model_size_gb": 0, "storage_drives": "D:",
              "gpu_label": "", "port": 18090, "ui_url": "",
              "health_url": health_url, "health_expect": ""}, "admin", "local"
         )
@@ -2549,8 +2572,16 @@ class ApiRegistryTests(unittest.TestCase):
                 setup = client.post("/api/v1/auth/setup", json={"username": "admin", "password": "password-1234"})
                 self.assertEqual(setup.status_code, 201)
                 headers = {"X-CSRF-Token": setup.json()["csrf_token"]}
+                base = {"name": "缺少登记信息", "script_path": str(script)}
+                for fields in ({}, {"storage_drives": "C:"}, {"model_size_gb": 0},
+                               {"model_size_gb": -1, "storage_drives": "C:"},
+                               {"model_size_gb": 0, "storage_drives": " "},
+                               {"model_size_gb": 0, "storage_drives": "abc"}):
+                    invalid = client.post("/api/v1/registered-services", headers=headers, json={**base, **fields})
+                    self.assertEqual(invalid.status_code, 422, invalid.text)
                 created = client.post("/api/v1/registered-services", headers=headers, json={
                     "name": "API 服务", "description": "说明", "script_path": str(script),
+                    "model_size_gb": 0, "storage_drives": "D:",
                     "gpu_label": "RTX 3090", "port": 8080, "ui_url": "http://127.0.0.1:8080",
                     "tags": [" 图像生成 ", "ComfyUI", "图像生成", ""],
                     "health_url": "http://127.0.0.1:8080/v1/models",
@@ -2565,6 +2596,16 @@ class ApiRegistryTests(unittest.TestCase):
                 })
                 self.assertEqual(edited.status_code, 200, edited.text)
                 self.assertEqual(edited.json()["tags"], ["图像生成", "ComfyUI"])
+                self.assertEqual(edited.json()["model_size_gb"], 0)
+                self.assertEqual(edited.json()["storage_drives"], "D:")
+                changed = client.put(service_url, headers=headers, json={
+                    "name": "API 服务", "script_path": str(script),
+                    "model_size_gb": 12.75, "storage_drives": "c盘、E:, c",
+                })
+                self.assertEqual(changed.status_code, 200, changed.text)
+                stored = client.get("/api/v1/services").json()["services"][0]
+                self.assertEqual(stored["model_size_gb"], 12.75)
+                self.assertEqual(stored["storage_drives"], "C:, E:")
                 self.assertEqual(
                     client.get("/api/v1/registered-services").json()["services"][0]["tags"],
                     ["图像生成", "ComfyUI"],

@@ -834,6 +834,13 @@ function renderRegisteredServiceTags() {
   }
 }
 
+function serviceStorageCell(service) {
+  const cell = element('span', 'service-storage');
+  const size = service.model_size_gb;
+  cell.append(element('strong', '', finite(size) ? (size === 0 ? '0' : `${size} GB`) : ui('待核实')),
+    userOrUiElement('small', '', service.storage_drives, '待核实'));
+  return cell;
+}
 function renderRegisteredServiceTable() {
   renderRegisteredServiceTags();
   const rows = byId('registeredServiceRows'); const openMenu = rows.querySelector('.service-action-menu:popover-open');
@@ -883,7 +890,7 @@ function renderRegisteredServiceTable() {
       else if (!rows.querySelector('.service-action-menu:popover-open')) { const restoreFocus = document.activeElement === more || menu.contains(document.activeElement); renderRegisteredServiceTable(); if (restoreFocus) byId(menu.id)?.previousElementSibling.focus(); }
     });
     actions.append(more, menu);
-    row.append(title, userOrUiElement('span', '', service.description, '—'), userOrUiElement('span', '', service.gpu_label, '未标注'), element('span', 'mono', service.port ? String(service.port) : '—'), status, actions); rows.append(row);
+    row.append(title, userOrUiElement('span', '', service.description, '—'), userOrUiElement('span', '', service.gpu_label, '未标注'), element('span', 'mono', service.port ? String(service.port) : '—'), serviceStorageCell(service), status, actions); rows.append(row);
   });
 }
 
@@ -1107,8 +1114,23 @@ async function cancelSceneSwitch() {
 }
 
 function updateServicePortproxyFields() { byId('servicePortproxyFields').hidden = !byId('serviceWslPortproxyEnabled').checked; }
-function openServiceDialog(service = null) { byId('serviceForm').reset(); text('serviceFormError', ''); text('serviceDialogTitle', service ? '编辑服务' : '添加服务'); byId('serviceId').value = service?.id || ''; byId('serviceName').value = service?.name || ''; byId('serviceDescription').value = service?.description || ''; byId('serviceScriptPath').value = service?.script_path || ''; byId('serviceGpu').value = service?.gpu_label || ''; byId('serviceTags').value = service?.tags?.join(', ') || ''; byId('servicePort').value = service?.port || ''; byId('serviceUiUrl').value = service?.ui_url || ''; byId('serviceHealthUrl').value = service?.health_url || ''; byId('serviceHealthExpect').value = service?.health_expect || ''; byId('serviceWslPortproxyEnabled').checked = Boolean(service?.wsl_portproxy_enabled); byId('serviceWslDistro').value = service?.wsl_distro || 'Ubuntu-22.04'; byId('serviceWslListenAddress').value = service?.wsl_listen_address || '0.0.0.0'; byId('serviceWslListenPort').value = service?.wsl_listen_port || ''; byId('serviceWslConnectPort').value = service?.wsl_connect_port || ''; updateServicePortproxyFields(); byId('serviceDialog').showModal(); }
-async function saveService(event) { event.preventDefault(); const id = byId('serviceId').value; const payload = { name: byId('serviceName').value.trim(), description: byId('serviceDescription').value.trim(), script_path: byId('serviceScriptPath').value.trim(), gpu_label: byId('serviceGpu').value.trim(), tags: byId('serviceTags').value.split(/[,，]/), port: byId('servicePort').value ? Number(byId('servicePort').value) : null, ui_url: byId('serviceUiUrl').value.trim(), health_url: byId('serviceHealthUrl').value.trim(), health_expect: byId('serviceHealthExpect').value.trim(), wsl_portproxy_enabled: byId('serviceWslPortproxyEnabled').checked, wsl_distro: byId('serviceWslDistro').value.trim(), wsl_listen_address: byId('serviceWslListenAddress').value.trim(), wsl_listen_port: byId('serviceWslListenPort').value ? Number(byId('serviceWslListenPort').value) : null, wsl_connect_port: byId('serviceWslConnectPort').value ? Number(byId('serviceWslConnectPort').value) : null }; try { await api(id ? `/registered-services/${id}` : '/registered-services', { method: id ? 'PUT' : 'POST', body: payload }); byId('serviceDialog').close(); showToast(id ? '服务已更新' : '服务已添加'); await refreshServicesAndScenes(); } catch (error) { text('serviceFormError', error.message); } }
+function openServiceDialog(service = null) { byId('serviceForm').reset(); text('serviceFormError', ''); text('serviceDialogTitle', service ? '编辑服务' : '添加服务'); byId('serviceId').value = service?.id || ''; byId('serviceName').value = service?.name || ''; byId('serviceDescription').value = service?.description || ''; byId('serviceScriptPath').value = service?.script_path || ''; byId('serviceGpu').value = service?.gpu_label || '';
+  byId('serviceModelSize').value = service?.model_size_gb ?? '';
+  byId('serviceStorageDrives').value = service?.storage_drives || '';
+  const required = !service || finite(service.model_size_gb);
+  byId('serviceModelSize').required = required;
+  byId('serviceStorageDrives').required = required;
+  byId('serviceTags').value = service?.tags?.join(', ') || ''; byId('servicePort').value = service?.port || ''; byId('serviceUiUrl').value = service?.ui_url || ''; byId('serviceHealthUrl').value = service?.health_url || ''; byId('serviceHealthExpect').value = service?.health_expect || ''; byId('serviceWslPortproxyEnabled').checked = Boolean(service?.wsl_portproxy_enabled); byId('serviceWslDistro').value = service?.wsl_distro || 'Ubuntu-22.04'; byId('serviceWslListenAddress').value = service?.wsl_listen_address || '0.0.0.0'; byId('serviceWslListenPort').value = service?.wsl_listen_port || ''; byId('serviceWslConnectPort').value = service?.wsl_connect_port || ''; updateServicePortproxyFields(); byId('serviceDialog').showModal(); }
+async function saveService(event) { event.preventDefault(); const id = byId('serviceId').value; const payload = { name: byId('serviceName').value.trim(), description: byId('serviceDescription').value.trim(), script_path: byId('serviceScriptPath').value.trim(), gpu_label: byId('serviceGpu').value.trim(), tags: byId('serviceTags').value.split(/[,，]/), port: byId('servicePort').value ? Number(byId('servicePort').value) : null, ui_url: byId('serviceUiUrl').value.trim(), health_url: byId('serviceHealthUrl').value.trim(), health_expect: byId('serviceHealthExpect').value.trim(), wsl_portproxy_enabled: byId('serviceWslPortproxyEnabled').checked, wsl_distro: byId('serviceWslDistro').value.trim(), wsl_listen_address: byId('serviceWslListenAddress').value.trim(), wsl_listen_port: byId('serviceWslListenPort').value ? Number(byId('serviceWslListenPort').value) : null, wsl_connect_port: byId('serviceWslConnectPort').value ? Number(byId('serviceWslConnectPort').value) : null };
+  const size = byId('serviceModelSize');
+  const drives = byId('serviceStorageDrives').value.trim();
+  if (!id || size.value || drives) {
+    if (!finite(size.valueAsNumber)) return text('serviceFormError', ui('请填写模型总大小，无模型填 0'));
+    if (!drives) return text('serviceFormError', ui('请填写盘符，例如 C: 或 D:, E:'));
+    payload.model_size_gb = size.valueAsNumber;
+    payload.storage_drives = drives;
+  }
+  try { await api(id ? `/registered-services/${id}` : '/registered-services', { method: id ? 'PUT' : 'POST', body: payload }); byId('serviceDialog').close(); showToast(id ? '服务已更新' : '服务已添加'); await refreshServicesAndScenes(); } catch (error) { text('serviceFormError', error.message); } }
 async function deleteService(service) { if (!confirmUi(`删除服务“${service.name}”的登记记录？原始脚本和服务不会被删除。`)) return; try { await api(`/registered-services/${service.id}`, { method: 'DELETE' }); showToast('服务登记已删除'); await refreshServicesAndScenes(); } catch (error) { showToast(error.message); } }
 
 function openSceneDetails(scene) { dataText('sceneDetailTitle', scene.name, '场景名称'); dataText('sceneDetailIntro', scene.description || '', '无说明'); dataText('sceneDetailBody', scene.detailed_description || '', '暂无详细说明。'); byId('sceneDetailDialog').showModal(); }

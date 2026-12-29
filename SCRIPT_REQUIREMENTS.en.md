@@ -210,6 +210,7 @@ The following values are entered by the user and are never passed to the script:
 - Service name
 - Service description
 - GPU display label
+- Total model size and all drive letters (required for new registrations, use 0 and the service file drive when there is no model)
 - Service port
 - UI URL
 - Health-check URL
