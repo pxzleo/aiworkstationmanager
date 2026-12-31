@@ -835,9 +835,13 @@ class RegisteredServiceManager:
             self._busy_services.discard(service_id)
             self._operation_pending = False
 
-    def list_services(self) -> list[dict[str, Any]]:
+    def set_service_favorite(self, service_id: str, username: str, enabled: bool) -> None:
+        self._require_service(service_id)
+        self.database.set_service_favorite(service_id, username, enabled)
+
+    def list_services(self, username: str | None = None) -> list[dict[str, Any]]:
         result = []
-        for item in self.database.list_registered_services():
+        for item in self.database.list_registered_services(username):
             enriched = dict(item)
             enriched["status"] = self.statuses.get(
                 item["id"], {
@@ -909,7 +913,7 @@ class RegisteredServiceManager:
             self._reload_health_authorities()
             if mapping_changed:
                 await self._sync_all_portproxies()
-            return next(value for value in self.list_services() if value["id"] == service_id)
+            return next(value for value in self.list_services(username) if value["id"] == service_id)
         finally:
             self._operation_pending = False
             self._docker_handoff_lock.release()

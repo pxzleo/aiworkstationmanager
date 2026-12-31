@@ -81,6 +81,25 @@ test('registered services display size and drive letters on two lines and requir
   assert.ok(js.includes('payload.storage_drives = drives'));
 });
 
+test('favorites stay newest first above both registered service sort modes', () => {
+  const sandbox = { state: { serviceSort: 'latest' } };
+  vm.runInNewContext(js.slice(js.indexOf('function compareRegisteredServices('), js.indexOf('function serviceFavoriteButton(')), sandbox);
+  const services = [
+    { name: 'A', updated_at: '2026-01-01' },
+    { name: 'B', favorited_at: '2026-01-02T12:00:00.000001+00:00', updated_at: '2026-01-04' },
+    { name: 'C', created_at: '2026-01-03' },
+    { name: 'D', favorited_at: '2026-01-02T12:00:00.000002+00:00', updated_at: '2026-01-01' },
+  ];
+  const order = () => [...services].sort(sandbox.compareRegisteredServices).map(item => item.name).join('');
+  assert.equal(order(), 'DBCA');
+  sandbox.state.serviceSort = 'name';
+  assert.equal(order(), 'DBAC');
+  services[1].favorited_at = null;
+  assert.equal(order(), 'DABC');
+  services[1].favorited_at = '2026-01-05';
+  assert.equal(order(), 'BDAC');
+});
+
 test('overview only presents services with an observed running state', () => {
   assert.ok(html.includes('<h2>已启动服务</h2>'));
   assert.ok(html.includes('仅显示健康检查确认为运行中的服务'));
@@ -380,9 +399,9 @@ test('authenticated refresh keeps the login panel hidden while the session is ch
 });
 
 test('scene generation controls use the current frontend asset cache key', () => {
-  assert.ok(html.includes('styles.css?v=20261229-2'));
-  assert.ok(html.includes('i18n.js?v=20261229-2'));
-  assert.ok(html.includes('app.js?v=20261229-2'));
+  assert.ok(html.includes('styles.css?v=20261231-1'));
+  assert.ok(html.includes('i18n.js?v=20261231-1'));
+  assert.ok(html.includes('app.js?v=20261231-1'));
 });
 
 test('read polling tolerates transient network failures without retrying writes', () => {
@@ -651,9 +670,9 @@ test('Chinese and English UI supports automatic detection and a remembered manua
   assert.ok(html.indexOf('gpu-layout.js') < html.indexOf('app.js'));
   assert.ok(html.indexOf('monitor-chart.js') < html.indexOf('app.js'));
   assert.ok(html.indexOf('i18n.js') < html.indexOf('app.js'));
-  assert.ok(html.includes('styles.css?v=20261229-2'));
-  assert.ok(html.includes('i18n.js?v=20261229-2'));
-  assert.ok(html.includes('app.js?v=20261229-2'));
+  assert.ok(html.includes('styles.css?v=20261231-1'));
+  assert.ok(html.includes('i18n.js?v=20261231-1'));
+  assert.ok(html.includes('app.js?v=20261231-1'));
   assert.ok(i18n.includes("navigator.languages"));
   assert.ok(i18n.includes("localStorage.getItem(STORAGE_KEY)"));
   assert.ok(i18n.includes("localStorage.setItem(STORAGE_KEY, next)"));

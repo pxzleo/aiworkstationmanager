@@ -250,7 +250,7 @@ class DatabaseRegistryTests(unittest.TestCase):
                        ORDER BY queue_position IS NULL,queue_position,created_at,id"""
                 ).fetchall()
 
-            self.assertEqual(SCHEMA_VERSION, 41)
+            self.assertEqual(SCHEMA_VERSION, 42)
             self.assertEqual(version, SCHEMA_VERSION)
             self.assertEqual(
                 [(row["id"], row["queue_position"]) for row in positions],
@@ -426,7 +426,7 @@ class DatabaseRegistryTests(unittest.TestCase):
     def test_schema_twelve_crud_and_service_delete_cascades_scene_membership(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             database = Database(Path(temporary) / "manager.db")
-            self.assertEqual(SCHEMA_VERSION, 41)
+            self.assertEqual(SCHEMA_VERSION, 42)
             with database.connect() as connection:
                 tables = {row["name"] for row in connection.execute(
                     "SELECT name FROM sqlite_master WHERE type='table'"
@@ -573,7 +573,7 @@ class DatabaseRegistryTests(unittest.TestCase):
             created = auth.create_user("zzq", "5678", "127.0.0.1")
             token, _, _ = auth.login("zzq", "5678", "127.0.0.1")
 
-            self.assertEqual(SCHEMA_VERSION, 41)
+            self.assertEqual(SCHEMA_VERSION, 42)
             self.assertEqual(created["username"], "zzq")
             self.assertEqual(auth.authenticate(token).username, "zzq")
             with database.connect() as connection:
@@ -641,7 +641,7 @@ class DatabaseRegistryTests(unittest.TestCase):
                 60, bucket_seconds=15, now=now + timedelta(seconds=30)
             )
 
-            self.assertEqual(SCHEMA_VERSION, 41)
+            self.assertEqual(SCHEMA_VERSION, 42)
             self.assertEqual(result["stored_sample_count"], 3)
             self.assertEqual(len(result["samples"]), 2)
             self.assertEqual(result["samples"][0]["cpu_load_percent"], 15)
@@ -2733,6 +2733,52 @@ class ApiRegistryTests(unittest.TestCase):
                 deleted = client.delete(f"/api/v1/registered-services/{service_id}", headers=headers)
                 self.assertEqual(deleted.status_code, 204)
                 self.assertEqual(client.get("/api/v1/scenes").json()["scenes"][0]["service_ids"], [])
+
+    def test_service_favorites_follow_the_account_across_sessions(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            settings = Settings(database_path=root / "manager.db", manager_log_path=root / "manager.log")
+            database = Database(settings.database_path)
+            registry = RegisteredServiceManager(database, FakeRunner(), FakeHealthProbe())
+            sampler = Sampler(settings, collector=lambda _: {
+                "sampled_at": "2099-01-01T00:00:00+00:00", "host": {"cpu": {}, "memory": {}, "disks": []},
+                "gpus": [], "docker": {"containers": []}, "ports": [], "collector_errors": [],
+            })
+            app = create_app(settings, sampler, database, registry)
+            with TestClient(app, client=("127.0.0.1", 50000)) as client:
+                account = {"username": "admin", "password": "1234"}
+                other = {"username": "other", "password": "5678"}
+                setup = client.post("/api/v1/auth/setup", json=account)
+                headers = {"X-CSRF-Token": setup.json()["csrf_token"]}
+                self.assertEqual(client.post("/api/v1/users", headers=headers, json=other).status_code, 201)
+                services = "/api/v1/registered-services"
+                script = root / "manage.ps1"
+                script.touch()
+                created = client.post(services, headers=headers, json={
+                    "name": "A", "script_path": str(script), "model_size_gb": 0, "storage_drives": "D:",
+                }).json()
+                url = f"{services}/{created['id']}/favorite"
+                self.assertEqual(client.put(url).status_code, 403)
+                self.assertEqual(client.put(url, headers=headers).status_code, 204)
+                stored = client.get(services).json()["services"][0]
+                self.assertTrue(stored["favorited_at"])
+                self.assertEqual(stored["updated_at"], created["updated_at"])
+                self.assertEqual(client.put(url, headers=headers).status_code, 204)
+
+                second = TestClient(app, client=("192.168.1.10", 50001))
+                second.post("/api/v1/auth/login", json=other)
+                self.assertIsNone(second.get(services).json()["services"][0]["favorited_at"])
+                login = second.post("/api/v1/auth/login", json=account)
+                second_headers = {"X-CSRF-Token": login.json()["csrf_token"]}
+                self.assertEqual(second.get("/api/v1/services").json()["services"][0]["favorited_at"],
+                                 stored["favorited_at"])
+                self.assertEqual(second.delete(url, headers=second_headers).status_code, 204)
+                self.assertIsNone(client.get(services).json()["services"][0]["favorited_at"])
+                self.assertEqual(client.put(url, headers=headers).status_code, 204)
+                self.assertEqual(client.delete(f"{services}/{created['id']}", headers=headers).status_code, 204)
+                self.assertEqual(client.put(url, headers=headers).status_code, 404)
+                with database.connect() as connection:
+                    self.assertIsNone(connection.execute("SELECT 1 FROM service_favorites").fetchone())
 
     def test_authenticated_user_management(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

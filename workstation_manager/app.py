@@ -801,8 +801,8 @@ def create_app(settings: Settings | None = None, sampler: Sampler | None = None,
 
     @app.get("/api/v1/registered-services")
     @app.get("/api/v1/services")
-    async def registered_services(_: AuthenticatedSession = Depends(require_session)) -> dict[str, Any]:
-        return {"services": resolved_registry.list_services(),
+    async def registered_services(session: AuthenticatedSession = Depends(require_session)) -> dict[str, Any]:
+        return {"services": resolved_registry.list_services(session.username),
                 "status_mode": "health"}
 
     @app.post("/api/v1/registered-services", status_code=201)
@@ -822,6 +822,13 @@ def create_app(settings: Settings | None = None, sampler: Sampler | None = None,
     async def delete_service(service_id: str, request: Request,
                              session: AuthenticatedSession = Depends(require_csrf)) -> Response:
         await resolved_registry.delete_service(service_id, session.username, _client_ip(request))
+        return Response(status_code=204)
+
+    @app.put("/api/v1/registered-services/{service_id}/favorite", status_code=204)
+    @app.delete("/api/v1/registered-services/{service_id}/favorite", status_code=204)
+    async def service_favorite(service_id: str, request: Request,
+                               session: AuthenticatedSession = Depends(require_csrf)) -> Response:
+        resolved_registry.set_service_favorite(service_id, session.username, request.method == "PUT")
         return Response(status_code=204)
 
     @app.post("/api/v1/registered-services/{service_id}/status")

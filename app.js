@@ -841,6 +841,34 @@ function serviceStorageCell(service) {
     userOrUiElement('small', '', service.storage_drives, '待核实'));
   return cell;
 }
+function compareRegisteredServices(left, right) {
+  // UTC ISO timestamps retain fractional seconds. Equal items keep the API's A–Z order.
+  const leftStar = left.favorited_at || '';
+  const rightStar = right.favorited_at || '';
+  if (leftStar !== rightStar) return leftStar < rightStar ? 1 : -1;
+  if (leftStar || state.serviceSort !== 'latest') return 0;
+  const leftTime = left.updated_at || left.created_at || '';
+  const rightTime = right.updated_at || right.created_at || '';
+  if (leftTime === rightTime) return 0;
+  return leftTime < rightTime ? 1 : -1;
+}
+
+function serviceFavoriteButton(service) {
+  const active = Boolean(service.favorited_at);
+  const button = iconButton(active ? '取消收藏' : '收藏服务', 'star', 'service-favorite');
+  button.setAttribute('aria-pressed', String(active));
+  button.setAttribute('aria-label', `${button.title} · ${service.name}`);
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    try {
+      await api(`/registered-services/${service.id}/favorite`, { method: active ? 'DELETE' : 'PUT' });
+      await refreshServicesAndScenes();
+    } catch (error) { showToast(error.message); }
+    finally { button.disabled = false; }
+  });
+  return button;
+}
+
 function renderRegisteredServiceTable() {
   renderRegisteredServiceTags();
   const rows = byId('registeredServiceRows'); const openMenu = rows.querySelector('.service-action-menu:popover-open');
@@ -854,19 +882,10 @@ function renderRegisteredServiceTable() {
       && [item.name, item.description, item.gpu_label, item.port, ...tags].join(' ').toLowerCase().includes(query);
   });
   if (!filtered.length) { rows.append(element('p', 'empty-state', state.services.length ? '没有符合筛选条件的服务。' : '尚未添加服务。')); return; }
-  // The service API already returns names in case-insensitive ascending order.
-  if (state.serviceSort === 'latest') {
-    // The registry stores UTC ISO timestamps, including fractional seconds.
-    filtered.sort((left, right) => {
-      const leftTime = left.updated_at || left.created_at || '';
-      const rightTime = right.updated_at || right.created_at || '';
-      if (leftTime === rightTime) return 0;
-      return leftTime < rightTime ? 1 : -1;
-    });
-  }
+  filtered.sort(compareRegisteredServices);
   filtered.forEach((service, index) => {
     const row = element('div', 'table-row'); const title = element('span'); const logo = userElement('i', 'env-logo', String(index + 1)); const copy = element('span');
-    copy.append(userElement('b', serviceNameClass(service), service.name), userElement('small', '', service.script_path)); title.append(logo, copy);
+    copy.append(userElement('b', serviceNameClass(service), service.name), userElement('small', '', service.script_path)); title.append(logo, serviceFavoriteButton(service), copy);
     const status = element('i', `status-label ${service.wsl_portproxy_error ? 'danger' : statusClass(service.status.state)}`, service.busy ? '操作中' : serviceStatusLabel(service));
     status.title = service.wsl_portproxy_error || (service.status.checked_at ? `状态检查于 ${formatDate(service.status.checked_at, true)}` : '尚未检查状态');
     const actions = element('span', 'row-buttons service-actions');

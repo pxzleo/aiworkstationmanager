@@ -14,7 +14,7 @@ from .config import MAX_HISTORY_MINUTES
 from .redaction import redact_value
 
 
-SCHEMA_VERSION = 41
+SCHEMA_VERSION = 42
 
 
 class DatabaseError(RuntimeError):
@@ -139,6 +139,7 @@ class Database:
                         39: self._migrate_to_39,
                         40: self._migrate_to_40,
                         41: self._migrate_to_41,
+                        42: self._migrate_to_42,
                     }
                     while version < SCHEMA_VERSION:
                         next_version = version + 1
@@ -531,6 +532,17 @@ class Database:
         if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='registered_services'").fetchone():
             cls._ensure_column(connection, "registered_services", "model_size_gb", "REAL")
             cls._ensure_column(connection, "registered_services", "storage_drives", "TEXT")
+
+    @staticmethod
+    def _migrate_to_42(connection: sqlite3.Connection) -> None:
+        connection.execute(
+            """CREATE TABLE IF NOT EXISTS service_favorites (
+                username TEXT NOT NULL REFERENCES admin_user(username) ON DELETE CASCADE,
+                service_id TEXT NOT NULL REFERENCES registered_services(id) ON DELETE CASCADE,
+                favorited_at TEXT NOT NULL,
+                PRIMARY KEY (username, service_id)
+            )"""
+        )
 
     @classmethod
     def _migrate_to_18(cls, connection: sqlite3.Connection) -> None:
@@ -1635,15 +1647,34 @@ class Database:
         item["tags"] = json.loads(item.pop("tags_json"))
         return item
 
-    def list_registered_services(self) -> list[dict[str, Any]]:
+    def list_registered_services(self, username: str | None = None) -> list[dict[str, Any]]:
         try:
             with self.connect() as connection:
                 rows = connection.execute(
-                    "SELECT * FROM registered_services ORDER BY name COLLATE NOCASE, id"
+                    """SELECT s.*, f.favorited_at FROM registered_services s
+                       LEFT JOIN service_favorites f ON f.service_id=s.id AND f.username=?
+                       ORDER BY s.name COLLATE NOCASE, s.id""", (username,)
                 ).fetchall()
             return [self._registered_service_from_row(row) for row in rows]
         except (sqlite3.Error, json.JSONDecodeError) as exc:
             raise DatabaseError(f"读取已登记服务失败: {exc}") from exc
+
+    def set_service_favorite(self, service_id: str, username: str, enabled: bool) -> None:
+        try:
+            with self.connect() as connection, connection:
+                if enabled:
+                    connection.execute(
+                        """INSERT INTO service_favorites(username,service_id,favorited_at)
+                           VALUES (?,?,?) ON CONFLICT(username,service_id) DO NOTHING""",
+                        (username, service_id, utc_now()),
+                    )
+                else:
+                    connection.execute(
+                        "DELETE FROM service_favorites WHERE username=? AND service_id=?",
+                        (username, service_id),
+                    )
+        except sqlite3.Error as exc:
+            raise DatabaseError(f"更新服务收藏失败: {exc}") from exc
 
     def get_registered_service(self, service_id: str) -> dict[str, Any] | None:
         try:

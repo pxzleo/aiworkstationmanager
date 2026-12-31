@@ -508,6 +508,10 @@ body:has(.image-viewer-dialog[open]) { overflow: hidden; }
 .env-table .table-row > span, .env-table .table-row > span:first-child > span { min-width: 0; overflow-wrap: anywhere; }
 .env-table .table-row { padding-block: 12px; }
 .env-table .table-row b { color: var(--muted); }
+.env-table .table-row > span:first-child { gap: 6px; }
+.env-table .icon-button.service-favorite { width: 30px; height: 32px; min-height: 32px; }
+.env-table .service-favorite svg { width: 19px; height: 19px; }
+.env-table .service-favorite[aria-pressed="true"] svg { color: var(--warning); fill: currentColor; }
 .service-storage strong { display: block; color: var(--text); font-size: 12px; font-weight: 550; font-variant-numeric: tabular-nums; }
 .service-storage small { font-size: 11px; }
 .user-table .table-head, .user-table .table-row { grid-template-columns: minmax(220px,1.4fr) minmax(170px,1fr) 110px 100px minmax(180px,auto); }
